@@ -1,0 +1,11 @@
+.DS_Store
+results/*.docx
+results/all_code.txt
+src/build_docx.js
+src/build_code_docx.js
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+.env
