@@ -1,11 +1,23 @@
 """
-Compatibility Graph
---------------------
+Compatibility Graph (with memoized traversal)
+------------------------------------------------
 Models ABO/Rh blood type compatibility as a directed graph: an edge
 from type X to type Y means a donor of type X can safely donate to a
 recipient of type Y. This replaces a wall of if/elif compatibility
 rules with a graph the system can traverse, which is easier to verify,
 extend, and reason about.
+
+Phase 2 ran a fresh breadth-first search on every call to
+compatible_recipients or compatible_donors. That is correct but
+wasteful: the graph's edges are fixed once DONATE_TO_EDGES is defined
+and never change afterward, so the BFS result for a given start node
+is the same every time it is asked. Phase 3 trades a small, fixed
+amount of memory, eight cached entries in each direction, for turning
+every lookup after construction into a dictionary read instead of a
+graph traversal. This is the caching trade-off from Task 1 directly:
+recompute once, reuse forever, in exchange for O(V + E) of memory set
+aside up front. It also matters more once Phase 3's larger, extended
+graphs (see Scaling Strategy) make each individual BFS more expensive.
 
 The graph-based framing of medical compatibility matching follows the
 approach introduced for kidney exchange by Roth, Sonmez, and Unver
@@ -50,33 +62,44 @@ class CompatibilityGraph:
             for recipient in recipients:
                 self._recipient_to_donors[recipient].append(donor)
 
+        # Run the BFS exactly once per node, in each direction, and
+        # cache the results. Every call to compatible_recipients or
+        # compatible_donors after this is a dict lookup, O(1), instead
+        # of a fresh traversal, O(V + E).
+        self._recipients_cache = {
+            donor: self._bfs(donor, self._donor_to_recipients)
+            for donor in self._donor_to_recipients
+        }
+        self._donors_cache = {
+            recipient: self._bfs(recipient, self._recipient_to_donors)
+            for recipient in self._recipient_to_donors
+        }
+
     def compatible_recipients(self, donor_type):
-        """
-        Breadth-first traversal from donor_type over the donate-to
-        graph, returning every recipient type reachable from it.
-        For this specific compatibility graph all edges are direct
-        (depth 1), so BFS here visits only donor_type's immediate
-        neighbors, but the traversal is written generally so the same
-        method still works correctly if the graph were later extended
-        with additional antigen systems that introduce indirect
-        compatibility paths.
-        """
-        return self._bfs(donor_type, self._donor_to_recipients)
+        """O(1) cached lookup of every recipient type reachable from
+        donor_type. Raises ValueError for an unrecognized type, same
+        as the Phase 2 behavior, since a silently empty result could
+        be misread as 'no compatible recipients' rather than 'invalid
+        input.'"""
+        if donor_type not in self._recipients_cache:
+            raise ValueError(f"Unknown blood type: {donor_type}")
+        return self._recipients_cache[donor_type]
 
     def compatible_donors(self, recipient_type):
-        """Same idea as compatible_recipients, but traversing the
-        reverse graph to answer 'who can donate to this type'."""
-        return self._bfs(recipient_type, self._recipient_to_donors)
+        """Same idea as compatible_recipients, but over the reverse
+        graph, and also an O(1) cached lookup."""
+        if recipient_type not in self._donors_cache:
+            raise ValueError(f"Unknown blood type: {recipient_type}")
+        return self._donors_cache[recipient_type]
 
     def _bfs(self, start, adjacency):
+        # Breadth-first traversal from start, written generally so it
+        # still works correctly once Phase 3 or later work extends the
+        # graph with additional antigen systems that introduce
+        # indirect, multi-hop compatibility paths.
         if start not in adjacency:
             raise ValueError(f"Unknown blood type: {start}")
 
-        # 'discovered' tracks nodes already added to the result, kept
-        # separate from 'enqueued' (which tracks nodes already queued
-        # for processing) so that a self-loop edge like O- -> O- is
-        # still correctly recorded as a reachable node even though
-        # 'start' itself is never re-added to the queue.
         discovered = set()
         enqueued = {start}
         queue = deque([start])
@@ -107,5 +130,12 @@ if __name__ == "__main__":
 
     # AB+ as a donor can only give to other AB+ patients.
     assert graph.compatible_recipients("AB+") == ["AB+"]
+
+    # Unknown type still raises, same as Phase 2.
+    try:
+        graph.compatible_recipients("Z+")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
 
     print("CompatibilityGraph sanity check passed.")

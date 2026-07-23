@@ -4,10 +4,12 @@ Blood Bank Inventory System
 Ties the three data structures together into one working system:
 
   - CompatibilityGraph answers "which donor types can supply this
-    recipient type" without hardcoded if/elif rules.
+    recipient type" without hardcoded if/elif rules, and now with
+    O(1) cached lookups instead of a fresh BFS per call.
   - HashTable maps (blood_type, location) to a MinHeap of that
     type's available units at that location, giving O(1) average
-    access to the right pool of candidates.
+    access to the right pool of candidates, and now resizes itself
+    as the inventory grows instead of degrading toward O(n).
   - MinHeap keeps each pool ordered by expiration date, so the
     soonest-to-expire compatible unit is always the cheapest one to
     retrieve, enforcing First-Expired-First-Out (FEFO) issuing.
@@ -17,6 +19,15 @@ graph which donor types can supply the requested type, (2) looking up
 each compatible type's heap at the requested location via the hash
 table, (3) peeking the earliest expiration date across those heaps,
 and (4) popping from whichever heap holds that unit.
+
+Phase 3 adds purge_expired, a scaling feature Phase 2 did not need at
+its sample-data scale but a real deployment cannot run without: units
+that expire unused still take up space in their heap until something
+removes them. Because every heap is already ordered by expiration
+date, expired units are always sitting at the front, so purging never
+needs to scan the whole inventory. It only pops the front of each
+heap while that unit is expired, which costs O(log n) per unit
+actually removed, not O(n) per heap checked.
 """
 
 from dataclasses import dataclass, field
@@ -47,7 +58,8 @@ class BloodBankInventory:
 
     def add_unit(self, unit: BloodUnit):
         """Adds a newly collected unit to the correct pool. O(1) average
-        to find the pool, O(log n) to insert into its heap."""
+        to find the pool (amortized, counting occasional hash table
+        resizes), O(log n) to insert into its heap."""
         key = (unit.blood_type, unit.location)
         heap = self._pools.get(key)
         if heap is None:
@@ -92,6 +104,22 @@ class BloodBankInventory:
         heap = self._pools.get((blood_type, location))
         return len(heap) if heap else 0
 
+    def purge_expired(self, as_of_date):
+        """Removes every unit that has expired as of as_of_date from
+        every pool, and returns how many units were removed.
+
+        Because each heap is ordered by expiration date, an expired
+        unit is always at the front of its heap. This pops from the
+        front of each heap only while that front unit is expired, so
+        the cost is O(r log n) where r is the number of units actually
+        removed, not O(n) for a full scan of every unit in stock."""
+        removed = 0
+        for _key, heap in self._pools.items():
+            while not heap.is_empty() and heap.peek().expiration_date < as_of_date:
+                heap.pop()
+                removed += 1
+        return removed
+
 
 if __name__ == "__main__":
     # Small end-to-end demonstration.
@@ -118,3 +146,14 @@ if __name__ == "__main__":
 
     assert issued.unit_id == "U002"
     print("Integration sanity check passed.")
+
+    # purge_expired demonstration: as of 7/21, U001 (expired 7/20) and
+    # U004 (expired 7/18) should be gone; U003 and U005 (both after
+    # 7/21) should remain. U002 was already issued above.
+    removed = inventory.purge_expired(date(2026, 7, 21))
+    print(f"purge_expired(2026-07-21) removed {removed} unit(s)")
+    assert removed == 2
+    assert inventory.units_available("O-", "OKC") == 0
+    assert inventory.units_available("A+", "OKC") == 0
+    assert inventory.units_available("O+", "OKC") == 1
+    print("purge_expired sanity check passed.")
