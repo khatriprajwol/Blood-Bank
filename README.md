@@ -2,9 +2,12 @@
 
 A data structures project modeling a core operational challenge for nonprofit
 community blood centers: issuing the right unit of blood to the right patient
-before it expires, as fast as possible. Built for Project Phase 1 (Data
-Structure Design and Implementation), with the goal of eventually sharing a
-working version with Oklahoma Blood Institute.
+before it expires, as fast as possible. Originally built for Project Phase 1
+(Data Structure Design and Implementation) and carried forward unchanged for
+Phase 2 (Proof of Concept Implementation), since the Phase 1 implementation
+already covers the full three-structure design and passes its own test suite.
+The longer-term goal is eventually sharing a working version with Oklahoma
+Blood Institute.
 
 ## The problem
 
@@ -48,10 +51,19 @@ python3 tests/test_bloodbank.py
 # or: pytest tests/
 ```
 
+## Project phases
+
+- **Phase 1 (Deliverable 1)** — design and implementation.
+- **Phase 2 (Deliverable 2)** — proof of concept, documenting the same
+  code above plus test results and next steps toward Phase 3.
+
+Written reports for each deliverable are submitted separately and are not
+part of this repository.
+
 ## Sources
 
-Design rationale is grounded in three peer-reviewed sources (see
-`results/Phase1_Deliverable1_Khatri.docx` for full APA citations):
+Design rationale is grounded in peer-reviewed sources (cited in full APA
+form in the Phase 1 and Phase 2 reports):
 
 1. Stanger et al. (2012), *Transfusion Medicine Reviews* — FEFO issuing
    as the primary lever against blood wastage.
@@ -60,6 +72,12 @@ Design rationale is grounded in three peer-reviewed sources (see
 3. Roth, Sönmez, & Ünver (2004), *Quarterly Journal of Economics* — the
    foundational compatibility-graph approach to medical resource matching
    (originally applied to kidney exchange).
+4. Yusuf, Abdullahi, Boukar, & Yusuf (2021), *International Journal of
+   Advanced Computer Science and Applications* — collision resolution
+   trade-offs that shaped the hash table's chaining strategy.
+5. Rafique & Mišić (2013), *IEEE Transactions on Software Engineering* —
+   the case for the fifteen-test suite validating each structure before
+   integration.
 
 ## Known limitations
 
